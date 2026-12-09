@@ -61,10 +61,15 @@ ln -fs /var/www/chrome_do_action/server/supervisord.conf /etc/supervisor/conf.d/
 mkdir /var/log/mysql
 chown mysql /var/log/mysql
 
-mkdir -p /var/log/clickhouse-server
-chown clickhouse:clickhouse /var/log/clickhouse-server
-
 # kafka 的 broker 日志目录（数据目录由 init 脚本在首次启动时建）
 mkdir -p /var/log/kafka
+
+# 黑盒覆盖率事件目录：FPM（www-data）与 CLI（root）都要可写
+mkdir -p /var/log/harness-coverage
+chmod 0777 /var/log/harness-coverage
+
+# Playwright 每次运行的产物与前端覆盖率报告；root 运行、nginx（www-data）读取
+mkdir -p /var/log/harness-coverage/playwright/runs
+chmod 0777 /var/log/harness-coverage /var/log/harness-coverage/playwright /var/log/harness-coverage/playwright/runs
 
 mkdir /tmp/chrome
