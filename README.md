@@ -308,3 +308,4 @@ coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-p
 - **页面中文显示为方块**：Playwright 的 `--with-deps` 会安装 `fonts-wqy-zenhei`；如果自定义镜像裁剪了系统依赖，需要补装中文字体
 - **Orca 客户端连不上**：确认启动容器时加了 `-p 6768:6768`，且 Orca 客户端粘贴的是 `/tmp/orca-pairing-url.txt` 里的最新链接；`ORCA_PAIRING_ADDRESS` 要填客户端能访问到的宿主机地址（其他机器连接或经端口映射改变了端口时需要带端口），必要时设置 `ORCA_ALLOW_PUBLIC=1`；`supervisorctl status orca_server` 查看进程、看 `/var/log/supervisor/orca-server-out.log`
 - **Orca 工作区没有 Claude / 标签页**：查看 `/var/log/supervisor/orca-server-*.log` 与 `docker logs` 里的 `[orca-start]` 输出；在容器内执行 `orca-ide terminal list --worktree path:$PRJ_HOME --include-visual-layouts --json` 检查；设置配置文件在 `/usr/local/lib/harness/orca/orca_start.sh`
+
