@@ -56,7 +56,7 @@ sed -i -e 's@cmd=`cat /proc/\$pid/cmdline.*`@cmd=`cat /proc/$pid/comm 2>/dev/nul
 sed -i -e 's@\[ "\$cmd" != "\$name" \]@[ "$cmd" != "${name##*/}" ]@' /etc/init.d/beanstalkd
 
 ln -fs /var/www/chrome_do_action/server/supervisord.conf /etc/supervisor/conf.d/chrome_do_action_server.conf
-# chrome_call_your_claude_code 的服务端是前台看板进程，由 tmux 的 cyc session 托管（见 start.sh），不再挂 supervisor
+# chrome_call_your_claude_code 的服务端由 Orca 的 cyc 终端标签页托管（见 orca_start.sh），不再挂 supervisor
 
 mkdir /var/log/mysql
 chown mysql /var/log/mysql

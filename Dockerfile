@@ -30,7 +30,6 @@ RUN apt-get install phpunit -y && \
     apt-get install composer -y && \
     apt-get install vim -y && \
     apt-get install tmux -y && \
-    apt-get install tmuxinator -y && \
     apt-get install supervisor -y
 RUN apt-get install python3-pip -y && \
     apt-get install curl -y
@@ -92,6 +91,24 @@ RUN apt install -y nodejs
 
 RUN npm install -g @anthropic-ai/claude-code@v2.1.217
 
+# Orca Server：无头 runtime，容器启动后由它托管 Claude 与各个终端标签页。
+# 安装包自带 Node 运行时；按构建架构选择 x64 / arm64 资产并校验 sha256。
+ARG ORCA_VERSION=1.4.311
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) orca_arch=x64 ;; \
+        arm64) orca_arch=arm64 ;; \
+        *) echo "unsupported arch: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac && \
+    mkdir -p /tmp/orca-server-download && \
+    cd /tmp/orca-server-download && \
+    curl -fsSL "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-server-linux-${orca_arch}.tar.gz" -o "orca-server-linux-${orca_arch}.tar.gz" && \
+    curl -fsSL "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-server-sha256sums.txt" -o orca-server-sha256sums.txt && \
+    sha256sum --check --ignore-missing orca-server-sha256sums.txt && \
+    mkdir -p /opt/orca-server && \
+    tar -xzf "orca-server-linux-${orca_arch}.tar.gz" -C /opt/orca-server --strip-components=1 && \
+    rm -rf /tmp/orca-server-download && \
+    ln -sf /opt/orca-server/bin/orca-ide /usr/local/bin/orca-ide
+
 # Playwright 前端测试栈：容器内 Chromium + trace/录像/截图 + V8 覆盖率。
 # 浏览器随镜像安装，测试不依赖宿主机 Chrome；观测入口由 nginx 8080 提供。
 COPY ./coverage/playwright/ /usr/local/share/harness/playwright/
@@ -132,19 +149,26 @@ COPY ./config/bashrc /root/.bashrc
 COPY ./config/append_system_prompt.md /root/.append_system_prompt.md
 COPY ./config/tmux.conf /root/.tmux.conf
 
-RUN mkdir -p /root/.tmuxinator
-COPY ./config/tmuxinator_init.yml /root/.tmuxinator/init.yml
+# Orca Server 守护入口、Claude 启动配置写入脚本与工作区初始化脚本
+COPY --chmod=755 ./shell/orca-serve-entry /usr/local/bin/orca-serve-entry
+RUN mkdir -p /usr/local/lib/harness/orca
+COPY --chmod=755 ./shell/orca_prepare_profile.py /usr/local/lib/harness/orca/orca_prepare_profile.py
+COPY --chmod=755 ./shell/orca_start.sh /usr/local/lib/harness/orca/orca_start.sh
 
 RUN git clone https://github.com/smarty-kiki/chrome_do_action.git /var/www/chrome_do_action
 RUN cd /var/www/chrome_do_action/server && npm install && npm run build
 RUN cd /var/www/chrome_do_action/cli && npm install && npm run build && npm link
 
+# chrome_call_your_claude_code 的打字/抓屏后端补上 Orca 终端（--orca-terminal <handle>）
+COPY ./shell/patch_chrome_call.py /tmp/patch_chrome_call.py
 RUN git clone https://github.com/smarty-kiki/chrome_call_your_claude_code /var/www/chrome_call_your_claude_code
+RUN python3 /tmp/patch_chrome_call.py /var/www/chrome_call_your_claude_code/server && rm /tmp/patch_chrome_call.py
 RUN cd /var/www/chrome_call_your_claude_code/server && npm install
 
 COPY ./config/nginx_harness.conf /etc/nginx/conf.d/harness.conf
 COPY ./config/nginx_playwright.conf /etc/nginx/conf.d/harness_playwright.conf
 COPY ./config/supervisor_playwright.conf /etc/supervisor/conf.d/playwright.conf
+COPY ./config/supervisor_orca.conf /etc/supervisor/conf.d/orca_server.conf
 COPY ./config/mariadb_harness.cnf /etc/mysql/mariadb.conf.d/99-harness.cnf
 COPY ./config/redis_harness.conf /tmp/redis_harness.conf
 
@@ -153,6 +177,6 @@ RUN /bin/bash /tmp/config_init.sh
 
 ENV LC_ALL C.UTF-8
 
-EXPOSE 80 3306 8080 9092 12345 12346
+EXPOSE 80 3306 6768 8080 9092 12345 12346
 
 CMD start

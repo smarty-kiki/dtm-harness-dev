@@ -1,0 +1,26 @@
+#!/bin/bash
+# supervisor 启动 Orca Server 的入口：读取 start.sh 写入的运行时配置后 exec。
+set -e
+
+if [ -f /etc/harness-orca/runtime.env ]
+then
+    # shellcheck disable=SC1091
+    . /etc/harness-orca/runtime.env
+fi
+
+export HOME="${HOME:-/root}"
+export PATH="${PATH:-/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin}"
+
+args=(
+    serve
+    --bind 0.0.0.0
+    --port 6768
+    --pairing-address "${ORCA_PAIRING_ADDRESS:-127.0.0.1}"
+    --json
+)
+if [ "${ORCA_ALLOW_PUBLIC:-0}" = "1" ]
+then
+    args+=(--allow-public)
+fi
+
+exec /opt/orca-server/bin/orca-ide "${args[@]}"
