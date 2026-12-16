@@ -159,10 +159,8 @@ RUN git clone https://github.com/smarty-kiki/chrome_do_action.git /var/www/chrom
 RUN cd /var/www/chrome_do_action/server && npm install && npm run build
 RUN cd /var/www/chrome_do_action/cli && npm install && npm run build && npm link
 
-# chrome_call_your_claude_code 的打字/抓屏后端补上 Orca 终端（--orca-terminal <handle>）
-COPY ./shell/patch_chrome_call.py /tmp/patch_chrome_call.py
+# chrome_call_your_claude_code 服务端源码已内置 Orca 终端后端（--orca-terminal <handle>）
 RUN git clone https://github.com/smarty-kiki/chrome_call_your_claude_code /var/www/chrome_call_your_claude_code
-RUN python3 /tmp/patch_chrome_call.py /var/www/chrome_call_your_claude_code/server && rm /tmp/patch_chrome_call.py
 RUN cd /var/www/chrome_call_your_claude_code/server && npm install
 
 COPY ./config/nginx_harness.conf /etc/nginx/conf.d/harness.conf
