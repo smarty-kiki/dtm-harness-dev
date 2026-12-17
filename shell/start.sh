@@ -109,17 +109,18 @@ then
     /bin/bash $BEFORE_START_SHELL
 fi
 
-# Orca Server 运行时配置：supervisor 里的 orca-serve-entry 会读取这份文件，
-# 必须在 service supervisor start 之前写好。ORCA_PAIRING_ADDRESS 控制配对链接里的地址，
+# Orca Server 运行时配置：tmux 的 orca-server 窗口会通过 orca-serve-entry 读取这份文件，
+# 必须在 tmuxinator 创建会话之前写好。ORCA_PAIRING_ADDRESS 控制配对链接里的地址，
 # 默认 127.0.0.1（宿主机通过 -p 6768:6768 访问）；其他机器连接可传宿主机可达地址。
 export HOME="${HOME:-/root}"
 ORCA_PAIRING_ADDRESS="${ORCA_PAIRING_ADDRESS:-127.0.0.1}"
-export ORCA_PAIRING_ADDRESS
+ORCA_ALLOW_PUBLIC="${ORCA_ALLOW_PUBLIC:-0}"
+export ORCA_PAIRING_ADDRESS ORCA_ALLOW_PUBLIC
 mkdir -p /etc/harness-orca
 {
     printf 'HOME=%q\n' "$HOME"
     printf 'ORCA_PAIRING_ADDRESS=%q\n' "$ORCA_PAIRING_ADDRESS"
-    printf 'ORCA_ALLOW_PUBLIC=%q\n' "${ORCA_ALLOW_PUBLIC:-0}"
+    printf 'ORCA_ALLOW_PUBLIC=%q\n' "$ORCA_ALLOW_PUBLIC"
 } > /etc/harness-orca/runtime.env
 chmod 600 /etc/harness-orca/runtime.env
 
@@ -173,25 +174,22 @@ awk -v enabled=",$ENABLED_COMPONENTS," -v http_port="$HTTP_PORT" '
     !skip { gsub(/\$\{HTTP_PORT\}/, http_port); print }
 ' /root/.append_system_prompt.md > /tmp/append_system_prompt.md
 
-# 提示词过滤从这份列表取
+# 提示词过滤从这份列表取；环境变量会传给 tmux 会话里的 claude / bash 窗口
 export ENABLED_COMPONENTS
 export PRJ_HOME TIMEZONE ENV CLAUDE_CONFIG_DIR
 
 socat TCP-LISTEN:3425,fork,reuseaddr TCP:host.docker.internal:3425 >>/tmp/socat-3425.log 2>&1 &
 
-# Orca Server 由 supervisor 托管；等它就绪后写入 Claude 启动配置，并创建
-# Claude / bash / php-code-logs / mysql-sql-logs / redis-logs / cda-logs / cyc 标签页。
-ORCA_START_OK=1
-if [ -x /usr/local/lib/harness/orca/orca_start.sh ]
-then
-    /usr/local/lib/harness/orca/orca_start.sh || ORCA_START_OK=0
-else
-    echo "[start] 缺少 /usr/local/lib/harness/orca/orca_start.sh" >&2
-    ORCA_START_OK=0
-fi
+# 用 tmuxinator 的 init 项目创建 tmux 开发会话（claude / bash / 日志 / cyc / orca-server 窗口）。
+# 先以 --attach=false 创建会话，让 orca-server 窗口启动 Orca Server，等它就绪后打印配对链接，
+# 再 attach 到 tmux 会话保持容器前台。
+tmuxinator start init --attach=false || exit 1
 
-# 打印 Orca 客户端配对链接
-ORCA_PAIRING_URL="$(/opt/orca-server/bin/orca-ide pair --address "$ORCA_PAIRING_ADDRESS" --json 2>/dev/null | python3 -c '
+# 打印 Orca 客户端配对链接（等待 Orca Server 就绪，最多约 30 秒）
+ORCA_PAIRING_URL=""
+for i in $(seq 1 60)
+do
+    ORCA_PAIRING_URL="$(timeout 5 /opt/orca-server/bin/orca-ide pair --address "$ORCA_PAIRING_ADDRESS" --json 2>/dev/null | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -199,6 +197,9 @@ try:
 except Exception:
     print("")
 ' 2>/dev/null || true)"
+    [ -n "$ORCA_PAIRING_URL" ] && break
+    sleep 0.5
+done
 if [ -n "$ORCA_PAIRING_URL" ]
 then
     printf '%s\n' "$ORCA_PAIRING_URL" > /tmp/orca-pairing-url.txt
@@ -210,16 +211,8 @@ then
     echo "$ORCA_PAIRING_URL"
     echo "链接保存在 /tmp/orca-pairing-url.txt；换地址可用 orca-ide pair --address <地址> --rotate 重新生成"
     echo "============================================="
-fi
-if [ "$ORCA_START_OK" != "1" ]
-then
-    echo "[start] Orca 工作区初始化未完成，请查看 /var/log/supervisor/orca-server-*.log" >&2
+else
+    echo "[start] 等待 Orca Server 就绪超时，请查看 tmux 的 orca-server 窗口或 /tmp/orca-server.log" >&2
 fi
 
-# 容器前台保持：由 supervisor / Orca 托管各服务与终端会话
-trap 'exit 0' TERM INT
-while true
-do
-    sleep 3600 &
-    wait $!
-done
+exec tmux attach -t init

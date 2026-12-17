@@ -1,5 +1,5 @@
 #!/bin/bash
-# supervisor 启动 Orca Server 的入口：读取 start.sh 写入的运行时配置后 exec。
+# tmux 的 orca-server 窗口启动 Orca Server 的入口：读取 start.sh 写入的运行时配置后 exec。
 set -e
 
 if [ -f /etc/harness-orca/runtime.env ]

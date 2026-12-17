@@ -30,6 +30,7 @@ RUN apt-get install phpunit -y && \
     apt-get install composer -y && \
     apt-get install vim -y && \
     apt-get install tmux -y && \
+    apt-get install tmuxinator -y && \
     apt-get install supervisor -y
 RUN apt-get install python3-pip -y && \
     apt-get install curl -y
@@ -91,7 +92,7 @@ RUN apt install -y nodejs
 
 RUN npm install -g @anthropic-ai/claude-code@v2.1.217
 
-# Orca Server：无头 runtime，容器启动后由它托管 Claude 与各个终端标签页。
+# Orca Server：无头 runtime，容器启动后由 tmux 的 orca-server 窗口启动并监听 6768。
 # 安装包自带 Node 运行时；按构建架构选择 x64 / arm64 资产并校验 sha256。
 ARG ORCA_VERSION=1.4.311
 RUN case "$(dpkg --print-architecture)" in \
@@ -149,11 +150,11 @@ COPY ./config/bashrc /root/.bashrc
 COPY ./config/append_system_prompt.md /root/.append_system_prompt.md
 COPY ./config/tmux.conf /root/.tmux.conf
 
-# Orca Server 守护入口、Claude 启动配置写入脚本与工作区初始化脚本
+RUN mkdir -p /root/.tmuxinator
+COPY ./config/tmuxinator_init.yml /root/.tmuxinator/init.yml
+
+# tmux 的 orca-server 窗口启动 Orca Server 的入口
 COPY --chmod=755 ./shell/orca-serve-entry /usr/local/bin/orca-serve-entry
-RUN mkdir -p /usr/local/lib/harness/orca
-COPY --chmod=755 ./shell/orca_prepare_profile.py /usr/local/lib/harness/orca/orca_prepare_profile.py
-COPY --chmod=755 ./shell/orca_start.sh /usr/local/lib/harness/orca/orca_start.sh
 
 RUN git clone https://github.com/smarty-kiki/chrome_do_action.git /var/www/chrome_do_action
 RUN cd /var/www/chrome_do_action/server && npm install && npm run build
@@ -166,7 +167,6 @@ RUN cd /var/www/chrome_call_your_claude_code/server && npm install
 COPY ./config/nginx_harness.conf /etc/nginx/conf.d/harness.conf
 COPY ./config/nginx_playwright.conf /etc/nginx/conf.d/harness_playwright.conf
 COPY ./config/supervisor_playwright.conf /etc/supervisor/conf.d/playwright.conf
-COPY ./config/supervisor_orca.conf /etc/supervisor/conf.d/orca_server.conf
 COPY ./config/mariadb_harness.cnf /etc/mysql/mariadb.conf.d/99-harness.cnf
 COPY ./config/redis_harness.conf /tmp/redis_harness.conf
 

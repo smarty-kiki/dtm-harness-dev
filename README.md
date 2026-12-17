@@ -20,13 +20,13 @@
 - git
 - composer
 - vim
-- tmux
+- tmux / tmuxinator
 - pip
 - claude (Anthropic CLI)
-- orca-server（无头 Orca runtime，由它启动 Claude 并托管各个终端标签页/分屏）
+- orca-server（无头 Orca runtime，由 tmux 的 `orca-server` 窗口启动并监听 6768）
 - frp（frpc 客户端，供项目启动钩子把测试域名注册到测试机 frps 用；是否注册由项目决定）
 - chrome_do_action（cda 交互式页面查看工具）
-- chrome_call_your_claude_code（服务端为前台看板进程，由 Orca 的 `cyc` 终端标签页托管）
+- chrome_call_your_claude_code（服务端为前台看板进程，由 tmux 的 `cyc` 窗口托管）
 - playwright + chromium（前端自动化测试：trace、录像、截图、V8 覆盖率）
 - xvfb / x11vnc / noVNC（前端测试的只读实时画面，独立 8080 端口）
 
@@ -72,9 +72,11 @@ sudo docker run --rm -ti \
     dm22933/dtm-harness-dev:latest start
 ```
 
-> **注意：** 要使用容器的完整开发能力，必须通过上述方式启动容器（即 `docker run ... start` 启动命令末尾带上 `start`）。启动完成后基础服务（nginx、MariaDB、redis、beanstalkd、php-fpm、supervisor 等）与 Orca Server 已启动，并在 Orca 工作区里创建好 Claude 与各个终端标签页；容器保持前台运行。请勿使用 `docker exec` 等方式绕过 `start` 直接进入容器，否则服务不会启动，开发能力不完整。
+> **注意：** 要使用容器的完整开发能力，必须通过上述方式启动容器（即 `docker run ... start` 启动命令末尾带上 `start`）。启动完成后会直接进入 `start` 命令的界面——基础服务（nginx、MariaDB、redis、beanstalkd、php-fpm、supervisor 等）已启动完毕，并已进入 tmux 开发会话；容器保持前台运行。请勿使用 `docker exec` 等方式绕过 `start` 直接进入容器，否则服务不会启动，开发能力不完整。
 
-> **Orca 连接与终端标签页：** 容器启动后 Orca Server 监听 `6768`，控制台会打印配对链接（同时保存在 `/tmp/orca-pairing-url.txt`）。在 Orca 客户端进入 **Settings → Remote Orca Servers → Add server** 粘贴访问链接即可连接。工作区里依次创建以下终端标签页/分屏（命令与原 tmux 窗口一致）：`claude`（由 Orca 以原启动参数/环境变量启动）、`bash`、`php-code-logs`（3 个分屏：exception-log / notice-log / module-log）、`mysql-sql-logs`（2 个分屏：slow-sql-log / sql-log）、`redis-logs`（action-log）、`cda-logs`、`cyc`。其中 `cyc` 运行 chrome_call_your_claude_code 的服务端看板（待完成 / 处理中 / 已完成三列，浏览器插件发来的要求先入队，Claude 空闲时自动通过 Orca 终端下发给 Claude，支持连续排队），看板服务的日志在 `/tmp/chrome/server-<日期>.log`。配对链接默认嵌入 `127.0.0.1:6768`（客户端与容器在同一台机器时配合 `-p 6768:6768` 使用）；其他机器连接时用 `-e ORCA_PAIRING_ADDRESS=<宿主机可达地址>[:端口]` 启动，或在容器内执行 `orca-ide pair --address <地址> --rotate` 重新生成。
+> **tmux 窗口：** 容器启动后进入 tmux 的 `init` 会话（tmuxinator 的 `init` 项目），窗口依次是 `claude`、`bash`、`php-code-logs`（3 个分屏：exception-log / notice-log / module-log）、`mysql-sql-logs`（2 个分屏：slow-sql-log / sql-log）、`redis-logs`（只监控 redis 命令）、`cda-logs`、`cyc`、`orca-server`。其中 `cyc` 运行 chrome_call_your_claude_code 的服务端看板（待完成 / 处理中 / 已完成三列，浏览器插件发来的要求先入队，Claude 空闲时自动经 tmux 下发给 Claude，支持连续排队），看板服务的日志在 `/tmp/chrome/server-<日期>.log`；`orca-server` 运行 Orca Server。用 `Ctrl+B` 加窗口序号切换。
+
+> **Orca 连接：** Orca Server 由 tmux 的 `orca-server` 窗口启动并监听 `6768`，其输出同时写入 `/tmp/orca-server.log`。容器启动时会先等待 Orca Server 就绪，在控制台打印配对链接并保存到 `/tmp/orca-pairing-url.txt`，然后才进入 tmux 会话。在 Orca 客户端进入 **Settings → Remote Orca Servers → Add server** 粘贴访问链接即可连接。配对链接默认嵌入 `127.0.0.1:6768`（客户端与容器在同一台机器时配合 `-p 6768:6768` 使用）；其他机器连接时用 `-e ORCA_PAIRING_ADDRESS=<宿主机可达地址>[:端口]` 启动，或在容器内执行 `orca-ide pair --address <地址> --rotate` 重新生成。
 
 > **关于 Kafka：** Kafka 属于可选组件，默认不启动（broker 是单机 KRaft 模式，系统提示词里的内容跟着启停走）。项目需要 Kafka 时，在启动命令末尾追加 `--enable kafka`，即 `... dtm-harness-dev start --enable kafka`。镜像里已装好 broker、kcat（看消息用）与 php 的 rdkafka 扩展——rdkafka 是 php-vibe-coding-frame 的 kafka 队列实现要用的客户端，装了不影响不用它的项目。
 
@@ -289,8 +291,8 @@ coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-p
 | 覆盖率使用指南 | `/usr/local/share/harness/coverage/README.md`（镜像内） |
 | 8080 观测入口配置 | `/etc/nginx/conf.d/harness_playwright.conf`（镜像内） |
 | Orca Server 配对链接 | `/tmp/orca-pairing-url.txt` |
-| Orca Server 日志 | `/var/log/supervisor/orca-server-out.log`、`orca-server-err.log` |
-| Orca profile 状态 | `/root/.config/orca/`（Claude 启动参数配置在 `profiles/local-default/profile-state.db`） |
+| Orca Server 日志 | tmux 的 `orca-server` 窗口输出，同时写入 `/tmp/orca-server.log` |
+| Orca 运行时状态 | `/root/.config/orca/`（runtime 元数据、profile 状态等） |
 
 ### 故障排查
 
@@ -306,6 +308,6 @@ coverage-trend --plan /var/www/test_usecase/reports/rounds/<轮次>/next-round-p
 - **第二个 `playwright-run` 直接报错**：同一时间只允许一个运行，等上一个结束
 - **构建时 Chromium 下载失败**：检查构建机网络；Playwright 浏览器和系统依赖在构建阶段下载，运行阶段不需要外网
 - **页面中文显示为方块**：Playwright 的 `--with-deps` 会安装 `fonts-wqy-zenhei`；如果自定义镜像裁剪了系统依赖，需要补装中文字体
-- **Orca 客户端连不上**：确认启动容器时加了 `-p 6768:6768`，且 Orca 客户端粘贴的是 `/tmp/orca-pairing-url.txt` 里的最新链接；`ORCA_PAIRING_ADDRESS` 要填客户端能访问到的宿主机地址（其他机器连接或经端口映射改变了端口时需要带端口），必要时设置 `ORCA_ALLOW_PUBLIC=1`；`supervisorctl status orca_server` 查看进程、看 `/var/log/supervisor/orca-server-out.log`
-- **Orca 工作区没有 Claude / 标签页**：查看 `/var/log/supervisor/orca-server-*.log` 与 `docker logs` 里的 `[orca-start]` 输出；在容器内执行 `orca-ide terminal list --worktree path:$PRJ_HOME --include-visual-layouts --json` 检查；设置配置文件在 `/usr/local/lib/harness/orca/orca_start.sh`
+- **Orca 客户端连不上**：确认启动容器时加了 `-p 6768:6768`，且 Orca 客户端粘贴的是 `/tmp/orca-pairing-url.txt` 里的最新链接；`ORCA_PAIRING_ADDRESS` 要填客户端能访问到的宿主机地址（其他机器连接或经端口映射改变了端口时需要带端口），必要时设置 `ORCA_ALLOW_PUBLIC=1`；切到 tmux 的 `orca-server` 窗口或查看 `/tmp/orca-server.log` 确认 6768 已监听
+- **Orca Server 未启动或控制台提示等待超时**：查看 tmux 的 `orca-server` 窗口输出与 `/tmp/orca-server.log`，确认 `/etc/harness-orca/runtime.env` 已由 `start` 写入；在该窗口重新执行 `orca-serve-entry` 可重启服务，`orca-ide pair --address <地址> --json` 可重新获取配对链接
 
